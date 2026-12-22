@@ -1,0 +1,78 @@
+import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
+
+const SESSION = "ai-phonebook-session";
+const PAGE = 1000;
+let session = JSON.parse(localStorage.getItem(SESSION) || "null");
+let refreshing;
+
+export class AuthError extends Error {}
+export const hasSession = () => Boolean(session);
+
+function store(data) {
+  session = data && { access: data.access_token, refresh: data.refresh_token, expires: Date.now() + data.expires_in * 1000 };
+  if (session) localStorage.setItem(SESSION, JSON.stringify(session));
+  else localStorage.removeItem(SESSION);
+}
+async function token(grant, body) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=${grant}`, {
+    method: "POST", headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" }, body: JSON.stringify(body)
+  });
+  if (response.ok) return store(await response.json());
+  if (response.status === 429) throw new Error("Слишком много попыток. Подождите немного.");
+  if (response.status >= 500) throw new Error("Сервер временно недоступен.");
+  if (grant === "refresh_token") store(null);
+  throw new AuthError(grant === "password" ? "Неверная почта или пароль." : "Войдите снова.");
+}
+export const login = (email, password) => token("password", { email, password });
+export async function logout() {
+  const access = session?.access;
+  store(null);
+  if (access) await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${access}` } }).catch(() => {});
+}
+function refresh() {
+  refreshing ||= token("refresh_token", { refresh_token: session.refresh }).finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function request(path, options = {}, retry = true) {
+  if (!session) throw new AuthError("Войдите снова.");
+  if (session.expires < Date.now() + 30000) await refresh();
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+    ...options, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access}`, "Content-Type": "application/json", ...options.headers }
+  });
+  if (response.status === 401 && retry) { await refresh(); return request(path, options, false); }
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({}));
+    throw new Error(detail.message || `Ошибка сервера (${response.status})`);
+  }
+  return response;
+}
+async function readAll(table, select) {
+  const page = async offset => request(`${table}?select=${select}&order=id&limit=${PAGE}&offset=${offset}`, { headers: { Prefer: "count=exact" } });
+  const first = await page(0);
+  const rows = await first.json();
+  const total = Number(first.headers.get("content-range")?.split("/")[1]) || rows.length;
+  // Сервер может отдавать меньше строк, чем просили: шаг берём по факту.
+  const step = rows.length;
+  const offsets = [];
+  for (let offset = step; step && offset < total; offset += step) offsets.push(offset);
+  const rest = await Promise.all(offsets.map(async offset => (await page(offset)).json()));
+  const all = rows.concat(...rest);
+  if (all.length < total) throw new Error("Загружены не все контакты. Повторите обновление.");
+  return all;
+}
+export async function loadBook() {
+  const [people, companies] = await Promise.all([
+    readAll("pb_people", "id,name,phones,emails,links,tags,city,country,notes,sources,pb_person_companies(company_id,role)"),
+    readAll("pb_companies", "id,name,search_name,country,phones,emails,website,address,procurement,sources,checked_at")
+  ]);
+  return { people, companies };
+}
+const rpc = async (name, body) => (await request(`rpc/${name}`, { method: "POST", body: JSON.stringify(body) })).json();
+export const savePerson = person => rpc("pb_save_person", { p: person });
+export async function savePeople(people) {
+  for (let i = 0; i < people.length; i += 200) await rpc("pb_save_people", { items: people.slice(i, i + 200) });
+}
+export async function deletePerson(id) {
+  const response = await request(`pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
+  if (!(await response.json()).length) throw new Error("Контакт не найден или нет доступа.");
+}

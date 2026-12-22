@@ -11,7 +11,7 @@ This project is currently a Claude-hosted, single-file prototype. This plan trac
 
 ## P1 — Establish a testable baseline
 
-- Extract pure contact, import/export, deduplication, and validation functions from `index.html` into small modules.
+- Extract pure contact, import/export, deduplication, and validation functions from `artifact/index.html` into small modules.
 - Add unit tests for CSV quoting and delimiters, vCard round-trips, duplicate detection, malformed input, and formula injection.
 - Add browser-level tests for add/edit/delete, keyboard navigation, dialogs, mobile layout, and error/loading states.
 - Add CI to run tests and static checks on every pull request. Pin and periodically review third-party dependencies.

@@ -1,0 +1,51 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML } from "../core.js";
+
+test("JSON-копия сохраняет несколько телефонов, адресов и ссылок по отдельности", () => {
+  const [p] = parseImport(JSON.stringify({ contacts: [{ name: "Тест", phones: ["+1", "+2"], emails: ["A@x.com", "b@x.com"], links: ["https://a.com", "https://b.com"], tags: ["а", "б"] }] }), true);
+  assert.deepEqual(p.phones, ["+1", "+2"]);
+  assert.deepEqual(p.emails, ["a@x.com", "b@x.com"]);
+  assert.deepEqual(p.links, ["https://a.com/", "https://b.com/"]);
+  assert.deepEqual(p.tags, ["а", "б"]);
+});
+test("изменение сохраняет id контакта и связи с компаниями", () => {
+  const p = sanitizePerson({ id: "7", name: "Анна", companies: [{ id: "c1", name: "Ойл", role: "CEO" }, { name: " " }] });
+  assert.equal(p.id, "7");
+  assert.deepEqual(p.companies, [{ id: "c1", name: "Ойл", role: "CEO" }]);
+});
+test("контакт первой версии: компания, должность, пустое имя", () => {
+  assert.deepEqual(sanitizePerson({ company: "Ойл", position: "CEO" }).companies, [{ id: null, name: "Ойл", role: "CEO" }]);
+  assert.equal(sanitizePerson({ company: "Ойл" }).name, "Ойл");
+  assert.equal(sanitizePerson({ name: "Анна", position: "CEO" }).notes, "Должность: CEO");
+  assert.throws(() => sanitizePerson({ phones: "+1" }), /имя или компанию/);
+});
+test("CSV: разделители, кавычки, BOM", () => {
+  assert.deepEqual(parseCSV('a,b\n"x, ""y""",z'), [["a", "b"], ['x, "y"', "z"]]);
+  const [p] = parseImport("\ufeffИмя;Компания;Телефоны;Теги\r\nАнна;Ойл;+7 900;x, y\r\n", false);
+  assert.equal(p.name, "Анна");
+  assert.deepEqual(p.phones, ["+7 900"]);
+  assert.deepEqual(p.tags, ["x", "y"]);
+  assert.throws(() => parseImport("foo;bar\n1;2", false), /нет столбца/);
+});
+test("повторы находятся по имени и общему контакту, тёзки остаются", () => {
+  const person = extra => sanitizePerson({ name: "Иван Петров", ...extra });
+  const existing = [person({ phones: ["+7 (900) 111-22-33"] })];
+  assert.equal(findNew([person({ phones: ["8 900 111 22 33"] })], existing).length, 0);
+  assert.equal(findNew([person({ phones: ["+7 900 999 99 99"] })], existing).length, 1);
+  assert.equal(findNew([person({ emails: ["a@b.c"] }), person({ emails: ["a@b.c"] })], []).length, 1);
+});
+test("индекс связывает людей с компаниями, поиск понимает слова и номера", () => {
+  const { people, companies } = buildIndex(
+    [{ id: "p", name: "Пётр Орлов", phones: ["+998 (90) 123-45-67"], emails: [], tags: [], pb_person_companies: [{ company_id: "c", role: "Закупки" }] }],
+    [{ id: "c", name: "Example Foods", country: "UZ", phones: [], emails: [] }]);
+  assert.equal(companies[0].people[0].name, "Пётр Орлов");
+  assert.equal(search(people, "foods петр").length, 1);
+  assert.equal(search(people, "узбекистан").length, 1);
+  assert.equal(search(people, "90 1234567").length, 1);
+  assert.equal(search(people, "нет").length, 0);
+});
+test("опасные ссылки и HTML обезвреживаются", () => {
+  assert.equal(safeURL("javascript:alert(1)"), "");
+  assert.equal(escapeHTML(`<img onerror="x">'`), "&lt;img onerror=&quot;x&quot;&gt;&#39;");
+});

@@ -2,7 +2,7 @@
 
 ## Scope
 
-This repository contains a single-page prototype intended to run inside the Claude artifact environment. It is not currently a standalone, production-ready web application. Do not deploy it publicly with real contact data until the controls below are implemented and reviewed.
+This repository contains a PWA backed by Supabase (row level security limits contact data to the users listed in `private.pb_owner`) and a prototype in `artifact/` that runs inside the Claude artifact environment. Neither is a reviewed, production-ready multi-user application. Do not open it to other users until the controls below are implemented and reviewed.
 
 ## Sensitive data
 

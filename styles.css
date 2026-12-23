@@ -94,4 +94,7 @@ img.avatar { object-fit:cover; }
 .photo-edit canvas { width:min(240px,100%); border-radius:50%; cursor:grab; touch-action:none; }
 .photo-edit label { width:min(240px,100%); }
 .photo-edit input { padding:0; }
+.web-card { padding:13px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; font-size:.92rem; }
+.web-card p { margin:5px 0; }
+.web-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
 .detail-field h3 label { font:inherit; }

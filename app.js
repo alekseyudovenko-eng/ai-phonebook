@@ -1,4 +1,5 @@
 import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry } from "./core.js";
+import { webQuery, findKnown, toDraft, mergeDraft, webCard } from "./web.js";
 import * as api from "./api.js";
 import * as store from "./store.js";
 import { openPhoto } from "./photos.js";
@@ -10,7 +11,7 @@ let tab = "people";
 let shown = LIMIT;
 let selected = null;
 let editing = null;
-let ai = null; // { text, items } — результат ИИ-поиска вместо обычного списка
+let ai = null; // { text, items } или { text, web, person } — результат ИИ-поиска вместо обычного списка
 let aiRun = 0; // номер запроса: ответ на отменённый запрос не показываем
 let toastTimer, installPrompt;
 
@@ -53,12 +54,14 @@ function row(item, tabName, note) {
         <span class="row-copy"><strong>${esc(item.name)}</strong><span>${esc(subtitle(item))}</span>${note ? `<span class="reason">${esc(note)}</span>` : ""}</span></button>`;
 }
 function renderAI() {
-  const found = ai.items.flatMap(x => { const item = book[x.kind].find(y => y.id === x.id); return item ? [row(item, x.kind, x.reason)] : []; });
+  const found = ai.web
+    ? ai.web.map((x, i) => webCard(x, i, findKnown(x, book), book.people.some(p => p.id === ai.person)))
+    : ai.items.flatMap(x => { const item = book[x.kind].find(y => y.id === x.id); return item ? [row(item, x.kind, x.reason)] : []; });
   $("#aiAnswer").hidden = false;
   $("#aiText").textContent = ai.text;
   $("#count").textContent = ai.busy ? "" : `${found.length}`;
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", "false"));
-  $("#list").innerHTML = found.join("") || `<div class="empty">${ai.busy ? "Подбираю контакты…" : "Подходящих контактов нет."}</div>`;
+  $("#list").innerHTML = found.join("") || `<div class="empty">${ai.busy ? "Подождите…" : ai.web ? "В интернете ничего надёжного не найдено." : "Подходящих контактов нет."}</div>`;
 }
 function renderList() {
   if (ai) return renderAI();
@@ -95,12 +98,13 @@ function renderDetail() {
   const place = [item.city, countryName(item.country)].filter(Boolean).join(", ");
   const head = `<div class="detail-head">${avatar(item, " large")}
     <div class="detail-title"><h2>${esc(item.name)}</h2><p>${esc(subtitle(item))}</p></div></div>`;
+  const webButton = `<button class="button secondary" id="webContact" type="button">Найти в интернете</button>`;
   $("#detail").innerHTML = item.kind === "company"
-    ? head + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
+    ? head + `<div class="detail-actions">${webButton}</div>` + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
       + industryField(item) + field("Сайт", [item.website].filter(Boolean), webLink) + field("Адрес", [item.address].filter(Boolean))
       + field("Закупки", [item.procurement].filter(Boolean)) + field("Люди", item.people, x => openLink("people", x))
       + field("Источники", item.sources)
-    : head + `<div class="detail-actions"><button class="button secondary" id="editContact" type="button">Изменить</button><button class="button secondary" id="photoBtn" type="button">${item.photo ? "Изменить фото" : "Добавить фото"}</button><button class="button danger-outline" id="deleteContact" type="button">Удалить</button></div>`
+    : head + `<div class="detail-actions"><button class="button secondary" id="editContact" type="button">Изменить</button>${webButton}<button class="button secondary" id="photoBtn" type="button">${item.photo ? "Изменить фото" : "Добавить фото"}</button><button class="button danger-outline" id="deleteContact" type="button">Удалить</button></div>`
       + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
       + field("Компании", item.companies, x => openLink("companies", x)) + field("Местоположение", [place].filter(Boolean))
       + field("Ссылки", item.links, webLink) + field("Теги", item.tags) + field("Заметки", [item.notes].filter(Boolean))
@@ -194,30 +198,57 @@ async function removeSelected() {
   catch (error) { handle(error); }
 }
 
-function clearAI() { ai = null; aiRun++; $("#askBtn").disabled = false; }
-async function askAI() {
-  const query = $("#search").value.trim();
-  if (query.length < 2) { toast("Напишите, кого найти, и нажмите «Спросить ИИ»."); $("#search").focus(); return; }
+const aiButtons = busy => { $("#askBtn").disabled = busy; $("#webBtn").disabled = busy; };
+function clearAI() { ai = null; aiRun++; aiButtons(false); }
+// job получает функцию-проверку: true, если пользователь уже ушёл от этого запроса.
+async function runAI(text, job) {
   clearAI();
   const current = aiRun;
-  $("#askBtn").disabled = true;
-  ai = { busy: true, text: "ИИ ищет…", items: [] };
+  const stale = () => current !== aiRun;
+  aiButtons(true);
+  ai = { busy: true, text, items: [] };
   renderList();
   try {
-    const plan = await api.ai("plan", { query });
-    if (current !== aiRun) return;
-    const { lines, refs, total } = pickCandidates(book, plan);
-    const result = lines.length ? await api.ai("rank", { query, lines }) : { answer: "По этому запросу в книге ничего не нашлось.", items: [] };
-    if (current !== aiRun) return;
-    const partial = total > lines.length ? ` Просмотрены ${lines.length} самых близких записей из ${total}: уточните запрос, если нужного нет.` : "";
-    ai = { text: result.answer + partial, items: resolveRanked(result.items, refs) };
+    const result = await job(stale);
+    if (stale()) return;
+    ai = result;
   } catch (error) {
-    if (current !== aiRun) return;
+    if (stale()) return;
     ai = null;
     handle(error);
   }
-  $("#askBtn").disabled = false;
+  aiButtons(false);
   renderList();
+}
+function typedQuery(button) {
+  const query = $("#search").value.trim();
+  if (query.length > 1) return query;
+  toast(`Напишите, кого найти, и нажмите «${button}».`);
+  $("#search").focus();
+}
+function askAI() {
+  const query = typedQuery("Спросить ИИ");
+  if (query) return runAI("ИИ ищет…", async stale => {
+    const plan = await api.ai("plan", { query });
+    if (stale()) return;
+    const { lines, refs, total } = pickCandidates(book, plan);
+    const result = lines.length ? await api.ai("rank", { query, lines }) : { answer: "По этому запросу в книге ничего не нашлось.", items: [] };
+    const partial = total > lines.length ? ` Просмотрены ${lines.length} самых близких записей из ${total}: уточните запрос, если нужного нет.` : "";
+    return { text: result.answer + partial, items: resolveRanked(result.items, refs) };
+  });
+}
+// person — карточка человека, которую можно дополнить найденным.
+function askWeb(query, person = null) {
+  return runAI("ИИ ищет в интернете. Это может занять до двух минут…", async () => {
+    const result = await api.web(query);
+    return { text: result.answer, web: result.items.filter(x => x.name.trim()), person: person?.id };
+  });
+}
+function openFound(found, person) {
+  const draft = toDraft(found);
+  if (person) return openEditor(mergeDraft(person, draft), false, "Данные из интернета добавлены к вашим. Проверьте их по источникам перед сохранением.");
+  const known = !findNew([draft], book.people).length;
+  openEditor(draft, true, known ? "Похоже, такой контакт уже есть в книге. Проверьте, чтобы не создать копию." : "Данные найдены в интернете. Проверьте их по источникам перед сохранением.");
 }
 // Уменьшаем фото на устройстве: так быстрее и дешевле, а текст визитки остаётся читаемым.
 async function photoData(file) {
@@ -281,6 +312,10 @@ function exportContacts() {
 
 $("#list").addEventListener("click", event => {
   if (event.target.closest("#more")) { shown += LIMIT; renderList(); return; }
+  const { add, merge, known, id } = event.target.closest("button")?.dataset ?? {};
+  if (add) return openFound(ai.web[add]);
+  if (merge) return openFound(ai.web[merge], book.people.find(p => p.id === ai.person));
+  if (known) return openItem(known, id, true);
   const row = event.target.closest("[data-id]");
   if (row) openItem(row.dataset.kind, row.dataset.id, true);
 });
@@ -289,6 +324,11 @@ $("#detail").addEventListener("click", event => {
   if (link) openItem(link.dataset.open, link.dataset.id, true);
   else if (event.target.closest("#editContact")) openEditor(book.people.find(x => x.id === selected.id));
   else if (event.target.closest("#photoBtn")) openPhoto(book.people.find(x => x.id === selected.id), { onSaved: message => { toast(message); sync(); }, onAuthError: handle });
+  else if (event.target.closest("#webContact")) {
+    const item = book[selected.kind].find(x => x.id === selected.id);
+    askWeb(webQuery(item), item.kind === "person" ? item : null);
+    $("#aiAnswer").scrollIntoView({ block: "start" });
+  }
   else if (event.target.closest("#deleteContact")) removeSelected();
   else if (event.target.closest("#confirmIndustry")) saveIndustry($("#companyIndustry").value);
 });
@@ -299,6 +339,7 @@ document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click",
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
 $("#search").addEventListener("input", () => { clearAI(); shown = LIMIT; renderList(); });
 $("#askBtn").addEventListener("click", askAI);
+$("#webBtn").addEventListener("click", () => { const query = typedQuery("Найти в интернете"); if (query) askWeb(query); });
 $("#aiReset").addEventListener("click", () => { clearAI(); $("#search").value = ""; shown = LIMIT; renderList(); });
 $("#scanBtn").addEventListener("click", () => { $("#scanError").textContent = ""; $("#scanner").showModal(); });
 $("#addCompany").addEventListener("click", () => companyRow());

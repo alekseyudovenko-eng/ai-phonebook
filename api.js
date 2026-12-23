@@ -85,6 +85,7 @@ export const savePhoto = (id, photo) => request("rest/v1/pb_photos?on_conflict=p
 });
 export const deletePhoto = id => request(`rest/v1/pb_photos?person_id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
 export const findPhotos = async person => (await request("functions/v1/photos", { method: "POST", body: JSON.stringify(person) })).json();
+export const web = async query => (await request("functions/v1/web", { method: "POST", body: JSON.stringify({ query }) })).json();
 // Отрасль, выбранная владельцем, больше не считается предположением.
 export async function setIndustry(id, industry) {
   const body = JSON.stringify({ industry: industry || null, industry_guess: false, updated_at: new Date().toISOString() });

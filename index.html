@@ -42,6 +42,7 @@
         <span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя, компания, отрасль, страна…" autocomplete="off">
         <span class="count" id="count" aria-live="polite"></span>
         <button class="button primary" id="askBtn" type="button">Спросить ИИ</button>
+        <button class="button secondary" id="webBtn" type="button">Найти в интернете</button>
       </section>
       <div class="notice ai-answer" id="aiAnswer" role="status" hidden><span id="aiText"></span> <button class="link" id="aiReset" type="button">Вернуться к списку</button></div>
       <div class="tabs">
@@ -86,7 +87,7 @@
     <div class="photo-form">
       <div class="dialog-head"><h2 id="photoTitle">Фото: <span id="photoName"></span></h2><button class="icon-button" type="button" data-close aria-label="Закрыть">×</button></div>
       <div class="photo-ways">
-        <button class="button primary" id="photoFind" type="button">Найти в интернете</button>
+        <button class="button primary" id="photoFind" type="button">Найти фото в интернете</button>
         <label class="button secondary">Выбрать файл<input id="photoFile" class="sr-only" type="file" accept="image/*"></label>
         <a id="photoGoogle" target="_blank" rel="noopener noreferrer">Google Картинки</a>
       </div>

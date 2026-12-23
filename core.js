@@ -100,13 +100,33 @@ export function findNew(incoming, existing) {
   });
 }
 
+// Тот же список — в supabase/functions/ai/index.ts: функция ИИ выбирает отрасли из него.
+export const INDUSTRIES = [
+  "Масла и жиры", "Пищевые ингредиенты", "Кондитерские изделия", "Хлеб, выпечка и снеки",
+  "Молочные продукты и мороженое", "Мясо и рыба", "Напитки, чай и кофе", "Другие продукты питания",
+  "Сельское хозяйство и зерно", "Корма и ветеринария", "Химия и олеохимия", "Косметика и бытовая химия",
+  "Энергетика и биотопливо", "Медицина и фармацевтика", "Упаковка и бумага", "Оборудование и инжиниринг",
+  "Другая промышленность", "Торговля и дистрибуция", "Розничная торговля", "Логистика и порты",
+  "Гостиницы, общепит и туризм", "Строительство и недвижимость", "ИТ и связь", "Финансы и инвестиции",
+  "Консалтинг, право и кадры", "Лаборатории и сертификация", "Реклама и выставки", "СМИ и рыночная аналитика",
+  "Другие услуги", "Ассоциации и НКО", "Госорганы и дипмиссии", "Наука и образование",
+];
+export const NO_INDUSTRY = "-";
+export const industryText = c => c.industry ? `${c.industry}${c.industry_guess ? " (вероятно)" : ""}` : "";
+// Человек относится к отраслям всех своих компаний. NO_INDUSTRY — компании, у которых отрасль не определена.
+export function byIndustry(items, industry) {
+  if (!industry) return items;
+  const fits = c => industry === NO_INDUSTRY ? !c.industry : c.industry === industry;
+  return items.filter(item => item.kind === "company" ? fits(item) : item.companies.some(fits));
+}
+
 // Строки базы → карточки приложения со строкой для поиска.
 export function buildIndex(rawPeople, rawCompanies) {
   const byId = new Map(rawCompanies.map(c => [c.id, { ...c, kind: "company", people: [] }]));
   const people = rawPeople.map(p => {
     const companies = (p.pb_person_companies || []).flatMap(link => {
       const company = byId.get(link.company_id);
-      return company ? [{ id: company.id, name: company.name, role: link.role || "", country: company.country || "" }] : [];
+      return company ? [{ id: company.id, name: company.name, role: link.role || "", country: company.country || "", industry: company.industry || "" }] : [];
     });
     const person = { ...p, kind: "person", companies, photo: p.pb_photos?.thumb || "", photoSource: p.pb_photos?.source || "" };
     delete person.pb_person_companies;
@@ -116,11 +136,11 @@ export function buildIndex(rawPeople, rawCompanies) {
   });
   const hay = (parts, phones) => normalize(parts.flat().filter(Boolean).join(" ")) + " " + phones.map(digits).join(" ");
   people.forEach(p => {
-    p.hay = hay([p.name, p.emails, p.phones, p.tags, p.city, countryName(p.country), p.notes, p.companies.map(c => [c.name, c.role, countryName(c.country)].join(" "))], p.phones);
+    p.hay = hay([p.name, p.emails, p.phones, p.tags, p.city, countryName(p.country), p.notes, p.companies.map(c => [c.name, c.role, countryName(c.country), c.industry].join(" "))], p.phones);
   });
   const companies = [...byId.values()];
   companies.forEach(c => {
-    c.hay = hay([c.name, c.search_name, c.emails, c.phones, c.website, c.address, countryName(c.country), c.people.map(x => x.name)], c.phones);
+    c.hay = hay([c.name, c.search_name, c.emails, c.phones, c.website, c.address, countryName(c.country), c.industry, c.people.map(x => x.name)], c.phones);
   });
   const collator = new Intl.Collator("ru");
   const byName = (a, b) => collator.compare(a.name, b.name);
@@ -153,6 +173,7 @@ const MAX_LINES = 400, MAX_PEOPLE = 8;
 export function pickCandidates(book, plan) {
   const stems = list => unique((list || []).map(normalize).filter(x => x.length > 2));
   const words = stems(plan.words), roles = stems(plan.roles);
+  const industries = new Set(plan.industries || []);
   const countries = new Set((plan.countries || []).map(x => normalize(countryName(String(x).trim()))));
   const inCountry = codes => codes.some(x => x && countries.has(normalize(countryName(x))));
   const hits = (text, list) => list.filter(x => text.includes(x)).length;
@@ -163,7 +184,7 @@ export function pickCandidates(book, plan) {
     // Запись без страны берём, только если совпало слово: иначе она ничем не подтверждена.
     if (countries.size ? inCountry(codes) || (!known && score) : score) rows.push({ item, score });
   };
-  for (const c of book.companies) add(c, [c.country], 2 * hits(c.hay, words) + Math.max(0, ...c.people.map(p => roleHits(p.role))));
+  for (const c of book.companies) add(c, [c.country], 2 * hits(c.hay, words) + (industries.has(c.industry) ? (c.industry_guess ? 1 : 2) : 0) + Math.max(0, ...c.people.map(p => roleHits(p.role))));
   for (const p of book.people) if (!p.companies.length) add(p, [p.country], 2 * hits(p.hay, words));
   rows.sort((a, b) => b.score - a.score);
 
@@ -173,7 +194,7 @@ export function pickCandidates(book, plan) {
   const lines = rows.slice(0, MAX_LINES).map(({ item }) => {
     const head = [clean(item.name), item.city, countryName(item.country)];
     if (item.kind === "person") return [`${ref("people", item.id)} человек: ${head[0]}`, ...head.slice(1), item.tags.join(", ")].filter(Boolean).map(clean).join(" | ");
-    const line = [`${ref("companies", item.id)} компания: ${head[0]}`, head[2], item.website, item.procurement && `закупки: ${withoutContacts(item.procurement)}`];
+    const line = [`${ref("companies", item.id)} компания: ${head[0]}`, head[2], item.industry && `отрасль: ${industryText(item)}`, item.website, item.procurement && `закупки: ${withoutContacts(item.procurement)}`];
     const rank = p => 2 * hits(normalize(p.name), words) + roleHits(p.role);
     const people = [...item.people].sort((a, b) => rank(b) - rank(a)).slice(0, MAX_PEOPLE)
       .map(p => `${ref("people", p.id)} ${clean(p.name)}${p.role ? ` (${clean(withoutContacts(p.role))})` : ""}`);

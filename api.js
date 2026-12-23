@@ -63,7 +63,7 @@ async function readAll(table, select) {
 export async function loadBook() {
   const [people, companies] = await Promise.all([
     readAll("pb_people", "id,name,phones,emails,links,tags,city,country,notes,sources,pb_person_companies(company_id,role),pb_photos(thumb,source)"),
-    readAll("pb_companies", "id,name,search_name,country,phones,emails,website,address,procurement,sources,checked_at")
+    readAll("pb_companies", "id,name,search_name,country,phones,emails,website,address,procurement,sources,checked_at,industry,industry_guess")
   ]);
   return { people, companies };
 }
@@ -85,4 +85,10 @@ export const savePhoto = (id, photo) => request("rest/v1/pb_photos?on_conflict=p
 });
 export const deletePhoto = id => request(`rest/v1/pb_photos?person_id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
 export const findPhotos = async person => (await request("functions/v1/photos", { method: "POST", body: JSON.stringify(person) })).json();
+// Отрасль, выбранная владельцем, больше не считается предположением.
+export async function setIndustry(id, industry) {
+  const body = JSON.stringify({ industry: industry || null, industry_guess: false, updated_at: new Date().toISOString() });
+  const response = await request(`rest/v1/pb_companies?id=eq.${encodeURIComponent(id)}&select=id`, { method: "PATCH", headers: { Prefer: "return=representation" }, body });
+  if (!(await response.json()).length) throw new Error("Компания не найдена или нет доступа.");
+}
 export const ai = async (action, body) => (await request("functions/v1/ai", { method: "POST", body: JSON.stringify({ action, ...body }) })).json();

@@ -76,3 +76,6 @@ textarea { resize:vertical; }
 .searchbar .button { font-size:.9rem; min-height:38px; padding:6px 12px; }
 .ai-answer { margin:12px 0 0; color:var(--ink); }
 .row-copy .reason { white-space:normal; color:var(--ink); }
+.web-card { padding:13px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; font-size:.92rem; }
+.web-card p { margin:5px 0; }
+.web-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }

@@ -173,7 +173,7 @@ export function pickCandidates(book, plan) {
   return { lines, refs, total: rows.length };
 }
 // В должностях и поле закупок из старых списков попадаются телефоны и почта.
-const withoutContacts = value => String(value).replace(/\S+@\S+/g, "").replace(/\+?\d[\d\s().-]{5,}\d/g, "");
+export const withoutContacts = value => String(value).replace(/\S+@\S+/g, "").replace(/\+?\d[\d\s().-]{5,}\d/g, "");
 
 // Номера из ответа ИИ → записи книги; несуществующие и повторные номера отбрасываются.
 export function resolveRanked(items, refs) {

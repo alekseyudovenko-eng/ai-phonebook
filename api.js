@@ -76,4 +76,5 @@ export async function deletePerson(id) {
   const response = await request(`rest/v1/pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
   if (!(await response.json()).length) throw new Error("Контакт не найден или нет доступа.");
 }
+export const web = async query => (await request("functions/v1/web", { method: "POST", body: JSON.stringify({ query }) })).json();
 export const ai = async (action, body) => (await request("functions/v1/ai", { method: "POST", body: JSON.stringify({ action, ...body }) })).json();

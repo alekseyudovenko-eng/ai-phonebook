@@ -1,4 +1,4 @@
-import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked } from "./core.js";
+import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry } from "./core.js";
 import * as api from "./api.js";
 import * as store from "./store.js";
 
@@ -39,7 +39,7 @@ async function handle(error) {
 }
 
 function subtitle(item) {
-  if (item.kind === "company") return [countryName(item.country), item.people.length ? `людей: ${item.people.length}` : ""].filter(Boolean).join(" · ");
+  if (item.kind === "company") return [countryName(item.country), item.industry, item.people.length ? `людей: ${item.people.length}` : ""].filter(Boolean).join(" · ");
   const first = item.companies[0];
   return [first?.role, first?.name].filter(Boolean).join(" · ") || item.emails[0] || item.phones[0] || "";
 }
@@ -60,7 +60,7 @@ function renderList() {
   if (ai) return renderAI();
   $("#aiAnswer").hidden = true;
   const all = book[tab];
-  const rows = search(all, $("#search").value);
+  const rows = search(byIndustry(all, $("#industry").value), $("#search").value);
   $("#count").textContent = `${rows.length} / ${all.length}`;
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
   $("#list").innerHTML = rows.length
@@ -68,11 +68,22 @@ function renderList() {
       + (rows.length > shown ? `<button class="button secondary more" type="button" id="more">Показать ещё</button>` : "")
     : `<div class="empty">${all.length ? "Ничего не найдено. Измените запрос." : "Контактов нет. Если они должны быть, проверьте, что этому пользователю открыт доступ к книге."}</div>`;
 }
+const options = (empty, current) => `<option value="">${empty}</option>` + INDUSTRIES.map(x => `<option${x === current ? " selected" : ""}>${esc(x)}</option>`).join("");
 const field = (label, values, render = esc) => values.length ? `<div class="detail-field"><h3>${label}</h3>${values.map(v => `<p>${render(v)}</p>`).join("")}</div>` : "";
 const phoneLink = v => `<a href="tel:${esc(v.replace(/[^\d+]/g, ""))}">${esc(v)}</a>`;
 const mailLink = v => `<a href="mailto:${esc(encodeURIComponent(v))}">${esc(v)}</a>`;
 const webLink = v => { const url = safeURL(v); return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : esc(v); };
 const openLink = (kind, x) => `<button class="link" type="button" data-open="${kind}" data-id="${esc(x.id)}">${esc(x.name)}</button>${x.role ? ` · ${esc(x.role)}` : ""}`;
+
+const industryField = c => `<div class="detail-field"><h3><label for="companyIndustry">Отрасль</label></h3>
+    <select id="companyIndustry">${options("Не определена", c.industry)}</select>
+    ${c.industry_guess ? `<p class="hint">Вероятно: определено по названию. <button class="link" type="button" id="confirmIndustry">Подтвердить</button></p>` : ""}</div>`;
+async function saveIndustry(industry) {
+  const { id } = selected;
+  document.querySelectorAll("#companyIndustry, #confirmIndustry").forEach(x => { x.disabled = true; });
+  try { await api.setIndustry(id, industry); toast("Отрасль сохранена"); await sync(); }
+  catch (error) { renderDetail(); handle(error); }
+}
 
 function renderDetail() {
   const item = selected && book[selected.kind].find(x => x.id === selected.id);
@@ -82,7 +93,7 @@ function renderDetail() {
     <div class="detail-title"><h2>${esc(item.name)}</h2><p>${esc(subtitle(item))}</p></div></div>`;
   $("#detail").innerHTML = item.kind === "company"
     ? head + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
-      + field("Сайт", [item.website].filter(Boolean), webLink) + field("Адрес", [item.address].filter(Boolean))
+      + industryField(item) + field("Сайт", [item.website].filter(Boolean), webLink) + field("Адрес", [item.address].filter(Boolean))
       + field("Закупки", [item.procurement].filter(Boolean)) + field("Люди", item.people, x => openLink("people", x))
       + field("Источники", item.sources)
     : head + `<div class="detail-actions"><button class="button secondary" id="editContact" type="button">Изменить</button><button class="button danger-outline" id="deleteContact" type="button">Удалить</button></div>`
@@ -268,7 +279,11 @@ $("#detail").addEventListener("click", event => {
   if (link) openItem(link.dataset.open, link.dataset.id, true);
   else if (event.target.closest("#editContact")) openEditor(book.people.find(x => x.id === selected.id));
   else if (event.target.closest("#deleteContact")) removeSelected();
+  else if (event.target.closest("#confirmIndustry")) saveIndustry($("#companyIndustry").value);
 });
+$("#detail").addEventListener("change", event => { if (event.target.id === "companyIndustry") saveIndustry(event.target.value); });
+$("#industry").innerHTML = `${options("Все отрасли")}<option value="${NO_INDUSTRY}">Не определена</option>`;
+$("#industry").addEventListener("change", () => { clearAI(); shown = LIMIT; renderList(); });
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { clearAI(); tab = b.dataset.tab; shown = LIMIT; renderList(); }));
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
 $("#search").addEventListener("input", () => { clearAI(); shown = LIMIT; renderList(); });
@@ -312,6 +327,7 @@ $("#logoutBtn").addEventListener("click", async () => {
   selected = null;
   clearAI();
   $("#search").value = "";
+  $("#industry").value = "";
   useBook({ people: [], companies: [] });
   status("");
   showLogin();

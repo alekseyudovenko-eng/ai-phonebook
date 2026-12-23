@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML, pickCandidates, resolveRanked } from "../core.js";
+import { readFile } from "node:fs/promises";
+import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry } from "../core.js";
 
 test("JSON-копия сохраняет несколько телефонов, адресов и ссылок по отдельности", () => {
   const [p] = parseImport(JSON.stringify({ contacts: [{ name: "Тест", phones: ["+1", "+2"], emails: ["A@x.com", "b@x.com"], links: ["https://a.com", "https://b.com"], tags: ["а", "б"] }] }), true);
@@ -75,4 +76,26 @@ test("в ИИ не уходят телефоны, почта и заметки",
 test("ответ ИИ: чужие и повторные номера отбрасываются", () => {
   const refs = [{ kind: "people", id: "a" }, { kind: "companies", id: "b" }];
   assert.deepEqual(resolveRanked([{ n: 2, reason: "x" }, { n: 2, reason: "y" }, { n: 9, reason: "z" }, { n: 0 }], refs), [{ kind: "companies", id: "b", reason: "x" }]);
+});
+
+const oilBook = buildIndex(
+  [person("p1", "Айгуль", [link("c1", "Закупки")]), person("p2", "Олег", [link("c3", "CEO")])],
+  [company("c1", "Альфа", "KZ", { industry: "Масла и жиры", industry_guess: false }), company("c2", "Бета", "KZ", { industry: "Масла и жиры", industry_guess: true }), company("c3", "Гамма", "KZ", { industry: null })]);
+test("отрасль: обычный поиск и фильтр находят компании и их людей", () => {
+  assert.deepEqual(search(oilBook.people, "масла").map(x => x.id), ["p1"]);
+  assert.deepEqual(byIndustry(oilBook.companies, "Масла и жиры").map(x => x.id), ["c1", "c2"]);
+  assert.deepEqual(byIndustry(oilBook.people, "Масла и жиры").map(x => x.id), ["p1"]);
+  assert.deepEqual(byIndustry(oilBook.companies, NO_INDUSTRY).map(x => x.id), ["c3"]);
+  assert.equal(byIndustry(oilBook.companies, "").length, 3);
+});
+test("отбор для ИИ по отрасли: точные выше предположений, предположения помечены", () => {
+  const { lines, refs } = pickCandidates(oilBook, { industries: ["Масла и жиры"] });
+  assert.deepEqual(refs.filter(r => r.kind === "companies").map(r => r.id), ["c1", "c2"]);
+  assert.match(lines[0], /отрасль: Масла и жиры(?! \(вероятно)/);
+  assert.match(lines[1], /отрасль: Масла и жиры \(вероятно\)/);
+});
+test("список отраслей в приложении и в функции ИИ одинаков", async () => {
+  const source = await readFile(new URL("../supabase/functions/ai/index.ts", import.meta.url), "utf8");
+  const list = JSON.parse(source.match(/const INDUSTRIES = (\[[^\]]*\]) as const/)[1].replace(/,\s*\]$/, "]"));
+  assert.deepEqual(list, INDUSTRIES);
 });

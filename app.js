@@ -1,6 +1,7 @@
 import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked } from "./core.js";
 import * as api from "./api.js";
 import * as store from "./store.js";
+import { openPhoto } from "./photos.js";
 
 const $ = selector => document.querySelector(selector);
 const LIMIT = 100;
@@ -43,9 +44,12 @@ function subtitle(item) {
   const first = item.companies[0];
   return [first?.role, first?.name].filter(Boolean).join(" · ") || item.emails[0] || item.phones[0] || "";
 }
+const avatar = (item, large = "") => item.photo
+  ? `<img class="avatar${large}" src="${esc(item.photo)}" alt="">`
+  : `<span class="avatar${large}" aria-hidden="true">${esc(initials(item.name))}</span>`;
 function row(item, tabName, note) {
   return `<button class="contact-row" type="button" data-kind="${tabName}" data-id="${esc(item.id)}">
-        <span class="avatar" aria-hidden="true">${esc(initials(item.name))}</span>
+        ${avatar(item)}
         <span class="row-copy"><strong>${esc(item.name)}</strong><span>${esc(subtitle(item))}</span>${note ? `<span class="reason">${esc(note)}</span>` : ""}</span></button>`;
 }
 function renderAI() {
@@ -78,18 +82,24 @@ function renderDetail() {
   const item = selected && book[selected.kind].find(x => x.id === selected.id);
   if (!item) { $("#detail").innerHTML = `<div class="empty">Выберите контакт или добавьте новый.</div>`; return; }
   const place = [item.city, countryName(item.country)].filter(Boolean).join(", ");
-  const head = `<div class="detail-head"><span class="avatar large" aria-hidden="true">${esc(initials(item.name))}</span>
+  const head = `<div class="detail-head">${avatar(item, " large")}
     <div class="detail-title"><h2>${esc(item.name)}</h2><p>${esc(subtitle(item))}</p></div></div>`;
   $("#detail").innerHTML = item.kind === "company"
     ? head + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
       + field("Сайт", [item.website].filter(Boolean), webLink) + field("Адрес", [item.address].filter(Boolean))
       + field("Закупки", [item.procurement].filter(Boolean)) + field("Люди", item.people, x => openLink("people", x))
       + field("Источники", item.sources)
-    : head + `<div class="detail-actions"><button class="button secondary" id="editContact" type="button">Изменить</button><button class="button danger-outline" id="deleteContact" type="button">Удалить</button></div>`
+    : head + `<div class="detail-actions"><button class="button secondary" id="editContact" type="button">Изменить</button><button class="button secondary" id="photoBtn" type="button">${item.photo ? "Изменить фото" : "Добавить фото"}</button><button class="button danger-outline" id="deleteContact" type="button">Удалить</button></div>`
       + field("Телефоны", item.phones, phoneLink) + field("Электронная почта", item.emails, mailLink)
       + field("Компании", item.companies, x => openLink("companies", x)) + field("Местоположение", [place].filter(Boolean))
       + field("Ссылки", item.links, webLink) + field("Теги", item.tags) + field("Заметки", [item.notes].filter(Boolean))
-      + field("Источники", item.sources);
+      + field("Источник фото", [item.photoSource].filter(Boolean), webLink) + field("Источники", item.sources);
+  if (item.photo) showLargePhoto(item);
+}
+// В списке хранятся только маленькие фото; крупное загружается при открытии карточки, без сети остаётся маленькое.
+async function showLargePhoto(item) {
+  const image = await api.loadPhoto(item.id).catch(() => "");
+  if (image && selected?.id === item.id && item.photo) $("#detail .avatar.large").src = image;
 }
 function openItem(kind, id, scroll) {
   selected = { kind, id };
@@ -247,7 +257,7 @@ async function importPeople(incoming) {
   await sync();
 }
 function exportContacts() {
-  const contacts = book.people.map(({ hay, kind, ...p }) => p);
+  const contacts = book.people.map(({ hay, kind, photo, photoSource, ...p }) => p);
   const companies = book.companies.map(({ hay, kind, people, ...c }) => c);
   const blob = new Blob([JSON.stringify({ version: 2, exportedAt: new Date().toISOString(), contacts, companies }, null, 2)], { type: "application/json" });
   const link = document.createElement("a");
@@ -267,6 +277,7 @@ $("#detail").addEventListener("click", event => {
   const link = event.target.closest("[data-open]");
   if (link) openItem(link.dataset.open, link.dataset.id, true);
   else if (event.target.closest("#editContact")) openEditor(book.people.find(x => x.id === selected.id));
+  else if (event.target.closest("#photoBtn")) openPhoto(book.people.find(x => x.id === selected.id), { onSaved: message => { toast(message); sync(); }, onAuthError: handle });
   else if (event.target.closest("#deleteContact")) removeSelected();
 });
 document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { clearAI(); tab = b.dataset.tab; shown = LIMIT; renderList(); }));

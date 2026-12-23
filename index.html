@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nufqhavkarnsmhojnupc.supabase.co; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://nufqhavkarnsmhojnupc.supabase.co; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="theme-color" content="#0b6e69">
   <meta name="description" content="Личная телефонная книга, с доступом только для владельца.">
   <title>ИИ Телефонная книга</title>
@@ -80,6 +80,25 @@
       <p class="form-error" id="scanError" role="alert"></p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-close>Отмена</button><button class="button primary" id="scanSubmit">Разобрать</button></div>
     </form>
+  </dialog>
+  <dialog id="photoDialog" aria-labelledby="photoTitle">
+    <div class="photo-form">
+      <div class="dialog-head"><h2 id="photoTitle">Фото: <span id="photoName"></span></h2><button class="icon-button" type="button" data-close aria-label="Закрыть">×</button></div>
+      <div class="photo-ways">
+        <button class="button primary" id="photoFind" type="button">Найти в интернете</button>
+        <label class="button secondary">Выбрать файл<input id="photoFile" class="sr-only" type="file" accept="image/*"></label>
+        <a id="photoGoogle" target="_blank" rel="noopener noreferrer">Google Картинки</a>
+      </div>
+      <p class="hint">Скопированное фото можно вставить сюда (Ctrl+V). Для поиска имя, компания, должность, город и страна уходят в Claude API; лица не сравниваются.</p>
+      <p id="photoStatus" class="photo-status" role="status"></p>
+      <div id="photoResults" class="photo-results"></div>
+      <div id="photoEdit" class="photo-edit" hidden>
+        <canvas id="photoCrop" width="480" height="480" tabindex="0" role="img" aria-label="Кадр фото. Двигайте мышью, пальцем или стрелками."></canvas>
+        <label>Масштаб<input id="photoZoom" type="range" min="1" max="6" step="0.05" value="1"></label>
+      </div>
+      <p class="form-error" id="photoError" role="alert"></p>
+      <div class="dialog-actions"><button class="button danger-outline" id="photoDelete" type="button">Убрать фото</button><button class="button secondary" type="button" data-close>Отмена</button><button class="button primary" id="photoSave" type="button">Сохранить</button></div>
+    </div>
   </dialog>
   <dialog id="confirmDelete" class="small-dialog">
     <form method="dialog"><h2>Удалить контакт?</h2><p>Карточка исчезнет из новой книги. Исходные таблицы не изменятся.</p><div class="dialog-actions"><button class="button secondary" value="cancel">Отмена</button><button class="button danger" value="delete">Удалить</button></div></form>

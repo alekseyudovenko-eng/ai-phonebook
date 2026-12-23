@@ -24,7 +24,6 @@ main { max-width:1100px; margin:auto; padding:0 20px 40px; }
 .contact-row { display:flex; width:100%; min-height:68px; align-items:center; gap:11px; padding:10px 13px; text-align:left; background:transparent; border:0; border-bottom:1px solid var(--line); }
 .contact-row:hover,.contact-row:focus-visible { background:var(--soft); }
 .avatar { display:grid; flex:none; place-items:center; width:42px; height:42px; border-radius:50%; background:var(--soft); color:var(--accent); font-weight:750; }
-.avatar.large { width:58px; height:58px; font-size:1.2rem; }
 .row-copy { display:grid; min-width:0; gap:3px; }
 .row-copy strong,.row-copy span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .row-copy span,.detail-title p { color:var(--muted); font-size:.87rem; margin:0; }
@@ -76,3 +75,21 @@ textarea { resize:vertical; }
 .searchbar .button { font-size:.9rem; min-height:38px; padding:6px 12px; }
 .ai-answer { margin:12px 0 0; color:var(--ink); }
 .row-copy .reason { white-space:normal; color:var(--ink); }
+img.avatar { object-fit:cover; }
+.avatar.large { width:84px; height:84px; font-size:1.6rem; }
+.detail-actions { flex-wrap:wrap; }
+.photo-form { display:grid; gap:13px; padding:20px; }
+.photo-ways { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.photo-ways label { position:relative; display:inline-block; cursor:pointer; }
+.photo-ways label:focus-within { outline:3px solid #e6a700; outline-offset:2px; }
+.photo-form .hint,.photo-status { margin:0; }
+.photo-results { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:10px; }
+.photo-results:empty,.photo-status:empty { display:none; }
+.photo-results figure { min-width:0; margin:0; font-size:.78rem; color:var(--muted); overflow-wrap:anywhere; }
+.photo-results button { display:block; width:100%; padding:0; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:var(--bg); }
+.photo-results img { display:block; width:100%; aspect-ratio:1; object-fit:contain; }
+.photo-results ul { grid-column:1/-1; margin:0; padding-left:18px; font-size:.9rem; }
+.photo-edit { display:grid; justify-items:center; gap:10px; }
+.photo-edit canvas { width:min(240px,100%); border-radius:50%; cursor:grab; touch-action:none; }
+.photo-edit label { width:min(240px,100%); }
+.photo-edit input { padding:0; }

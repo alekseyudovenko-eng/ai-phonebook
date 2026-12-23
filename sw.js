@@ -1,7 +1,7 @@
 "use strict";
 // Кешируется только оболочка приложения; ответы Supabase сюда не попадают.
-const CACHE = "ai-phonebook-app-v3";
-const SHELL = ["./", "./styles.css", "./app.js", "./core.js", "./api.js", "./store.js", "./config.js", "./manifest.webmanifest", "./icon.svg"];
+const CACHE = "ai-phonebook-app-v4";
+const SHELL = ["./", "./styles.css", "./app.js", "./core.js", "./api.js", "./store.js", "./photos.js", "./config.js", "./manifest.webmanifest", "./icon.svg"];
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting()));
 });

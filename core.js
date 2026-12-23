@@ -108,8 +108,9 @@ export function buildIndex(rawPeople, rawCompanies) {
       const company = byId.get(link.company_id);
       return company ? [{ id: company.id, name: company.name, role: link.role || "", country: company.country || "" }] : [];
     });
-    const person = { ...p, kind: "person", companies };
+    const person = { ...p, kind: "person", companies, photo: p.pb_photos?.thumb || "", photoSource: p.pb_photos?.source || "" };
     delete person.pb_person_companies;
+    delete person.pb_photos;
     companies.forEach(c => byId.get(c.id).people.push({ id: p.id, name: p.name, role: c.role }));
     return person;
   });
@@ -124,6 +125,14 @@ export function buildIndex(rawPeople, rawCompanies) {
   const collator = new Intl.Collator("ru");
   const byName = (a, b) => collator.compare(a.name, b.name);
   return { people: people.sort(byName), companies: companies.sort(byName) };
+}
+
+// Квадрат на снимке: zoom 1 — самый большой, x и y — центр в долях снимка; за край квадрат не выходит.
+export function cropBox(width, height, zoom, x, y) {
+  const size = Math.min(width, height) / zoom;
+  const clamp = (value, length) => Math.min(Math.max(value * length, size / 2), length - size / 2);
+  const cx = clamp(x, width), cy = clamp(y, height);
+  return { size, left: cx - size / 2, top: cy - size / 2, x: cx / width, y: cy / height };
 }
 
 export function search(items, query) {

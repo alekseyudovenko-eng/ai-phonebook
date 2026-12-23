@@ -62,7 +62,7 @@ async function readAll(table, select) {
 }
 export async function loadBook() {
   const [people, companies] = await Promise.all([
-    readAll("pb_people", "id,name,phones,emails,links,tags,city,country,notes,sources,pb_person_companies(company_id,role)"),
+    readAll("pb_people", "id,name,phones,emails,links,tags,city,country,notes,sources,pb_person_companies(company_id,role),pb_photos(thumb,source)"),
     readAll("pb_companies", "id,name,search_name,country,phones,emails,website,address,procurement,sources,checked_at")
   ]);
   return { people, companies };
@@ -76,4 +76,13 @@ export async function deletePerson(id) {
   const response = await request(`rest/v1/pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
   if (!(await response.json()).length) throw new Error("Контакт не найден или нет доступа.");
 }
+export async function loadPhoto(id) {
+  const rows = await (await request(`rest/v1/pb_photos?select=image&person_id=eq.${encodeURIComponent(id)}`)).json();
+  return rows[0]?.image || "";
+}
+export const savePhoto = (id, photo) => request("rest/v1/pb_photos?on_conflict=person_id", {
+  method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ person_id: id, ...photo, updated_at: new Date().toISOString() })
+});
+export const deletePhoto = id => request(`rest/v1/pb_photos?person_id=eq.${encodeURIComponent(id)}`, { method: "DELETE" });
+export const findPhotos = async person => (await request("functions/v1/photos", { method: "POST", body: JSON.stringify(person) })).json();
 export const ai = async (action, body) => (await request("functions/v1/ai", { method: "POST", body: JSON.stringify({ action, ...body }) })).json();

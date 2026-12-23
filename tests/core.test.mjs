@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML } from "../core.js";
+import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML, pickCandidates, resolveRanked } from "../core.js";
 
 test("JSON-копия сохраняет несколько телефонов, адресов и ссылок по отдельности", () => {
   const [p] = parseImport(JSON.stringify({ contacts: [{ name: "Тест", phones: ["+1", "+2"], emails: ["A@x.com", "b@x.com"], links: ["https://a.com", "https://b.com"], tags: ["а", "б"] }] }), true);
@@ -48,4 +48,31 @@ test("индекс связывает людей с компаниями, пои
 test("опасные ссылки и HTML обезвреживаются", () => {
   assert.equal(safeURL("javascript:alert(1)"), "");
   assert.equal(escapeHTML(`<img onerror="x">'`), "&lt;img onerror=&quot;x&quot;&gt;&#39;");
+});
+
+const link = (company_id, role) => ({ company_id, role });
+const person = (id, name, links, extra) => ({ id, name, phones: ["+7 700 111 22 33"], emails: ["secret@x.kz"], tags: [], notes: "личное", pb_person_companies: links, ...extra });
+const company = (id, name, country, extra) => ({ id, name, country, phones: [], emails: [], ...extra });
+const aiBook = buildIndex(
+  [person("p1", "Айгуль", [link("c1", "Отдел закупок +7 727 258 00 00")]), person("p2", "Олег", [link("c2", "CEO")]), person("p3", "Дана", [], { country: "Казахстан" })],
+  [company("c1", "Rakhat", "KZ"), company("c2", "Wilmar Oils", "SG"), company("c3", "Масло-Дел", null), company("c4", "Без страны", null)]);
+
+test("отбор для ИИ: страна кодом и словом, записи без страны — только при совпадении слова", () => {
+  const { refs, total } = pickCandidates(aiBook, { countries: ["KZ"], words: ["масл", "oil"], roles: ["закуп"] });
+  assert.deepEqual(refs.map(r => r.id).sort(), ["c1", "c3", "p1", "p3"]);
+  assert.equal(total, 3);
+});
+test("отбор для ИИ без страны идёт по словам и должностям; пустой план ничего не отбирает", () => {
+  assert.deepEqual(pickCandidates(aiBook, { countries: [], words: ["oil"], roles: [] }).refs.map(r => r.id), ["c2", "p2"]);
+  assert.deepEqual(pickCandidates(aiBook, { countries: [], words: [], roles: ["закуп"] }).refs.map(r => r.id), ["c1", "p1"]);
+  assert.equal(pickCandidates(aiBook, {}).lines.length, 0);
+});
+test("в ИИ не уходят телефоны, почта и заметки", () => {
+  const text = pickCandidates(aiBook, { countries: ["KZ", "SG"], words: [], roles: [] }).lines.join("\n");
+  assert.match(text, /Rakhat.*Айгуль \(Отдел закупок/);
+  assert.doesNotMatch(text, /700|727|secret|личное/);
+});
+test("ответ ИИ: чужие и повторные номера отбрасываются", () => {
+  const refs = [{ kind: "people", id: "a" }, { kind: "companies", id: "b" }];
+  assert.deepEqual(resolveRanked([{ n: 2, reason: "x" }, { n: 2, reason: "y" }, { n: 9, reason: "z" }, { n: 0 }], refs), [{ kind: "companies", id: "b", reason: "x" }]);
 });

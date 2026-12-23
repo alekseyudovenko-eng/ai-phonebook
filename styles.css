@@ -2,7 +2,7 @@
 @media (prefers-color-scheme:dark) { :root { --bg:#0e151b; --surface:#15202a; --ink:#e5ecf1; --muted:#a2afbb; --line:#2a3742; --accent:#42b9af; --accent-contrast:#052220; --danger:#ff8a80; --soft:#173733; } }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--ink); padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
-button,input,textarea { font:inherit; color:inherit; }
+button,input,textarea,select { font:inherit; color:inherit; }
 button { cursor:pointer; }
 .topbar { max-width:1100px; margin:auto; padding:24px 20px 16px; display:flex; align-items:center; justify-content:space-between; gap:16px; }
 h1,h2,h3,p { margin-top:0; }
@@ -45,7 +45,7 @@ dialog::backdrop { background:#07121cb3; backdrop-filter:blur(2px); }
 .dialog-head h2,dialog h2 { margin:0; font-size:1.2rem; }
 .icon-button { border:0; background:transparent; font-size:1.6rem; padding:0 7px; }
 label { display:grid; gap:5px; font-size:.9rem; font-weight:600; }
-input,textarea { min-width:0; width:100%; padding:10px 11px; border:1px solid var(--line); border-radius:9px; background:var(--bg); }
+input,textarea,select { min-width:0; width:100%; padding:10px 11px; border:1px solid var(--line); border-radius:9px; background:var(--bg); }
 textarea { resize:vertical; }
 .hint { color:var(--muted); font-size:.78rem; font-weight:400; }
 .two-col { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
@@ -69,6 +69,7 @@ textarea { resize:vertical; }
 .tabs { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
 .tabs [data-tab] { min-height:38px; padding:6px 14px; border:1px solid var(--line); border-radius:99px; background:var(--surface); }
 .tabs [aria-pressed="true"] { background:var(--accent); border-color:var(--accent); color:var(--accent-contrast); }
+.tabs select { width:auto; max-width:100%; min-height:38px; padding:6px 10px; }
 .status { margin-left:auto; color:var(--muted); font-size:.82rem; }
 .more { display:block; width:calc(100% - 26px); margin:13px; }
 .company-row { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:10px; }
@@ -79,3 +80,4 @@ textarea { resize:vertical; }
 .web-card { padding:13px; border-bottom:1px solid var(--line); overflow-wrap:anywhere; font-size:.92rem; }
 .web-card p { margin:5px 0; }
 .web-actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:10px; }
+.detail-field h3 label { font:inherit; }

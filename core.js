@@ -138,3 +138,50 @@ export function countryName(code) {
   if (!/^[A-Za-z]{2}$/.test(code || "")) return code || "";
   try { return regions.of(code.toUpperCase()); } catch { return code; }
 }
+
+// ИИ-поиск. Отбор идёт на устройстве по признакам от ИИ; в ИИ уходят только эти строки, без телефонов, почты и заметок.
+const MAX_LINES = 400, MAX_PEOPLE = 8;
+export function pickCandidates(book, plan) {
+  const stems = list => unique((list || []).map(normalize).filter(x => x.length > 2));
+  const words = stems(plan.words), roles = stems(plan.roles);
+  const countries = new Set((plan.countries || []).map(x => normalize(countryName(String(x).trim()))));
+  const inCountry = codes => codes.some(x => x && countries.has(normalize(countryName(x))));
+  const hits = (text, list) => list.filter(x => text.includes(x)).length;
+  const roleHits = role => hits(normalize(role), roles);
+  const rows = [];
+  const add = (item, codes, score) => {
+    const known = codes.some(Boolean);
+    // Запись без страны берём, только если совпало слово: иначе она ничем не подтверждена.
+    if (countries.size ? inCountry(codes) || (!known && score) : score) rows.push({ item, score });
+  };
+  for (const c of book.companies) add(c, [c.country], 2 * hits(c.hay, words) + Math.max(0, ...c.people.map(p => roleHits(p.role))));
+  for (const p of book.people) if (!p.companies.length) add(p, [p.country], 2 * hits(p.hay, words));
+  rows.sort((a, b) => b.score - a.score);
+
+  const refs = [];
+  const ref = (kind, id) => `#${refs.push({ kind, id })}`;
+  const clean = value => String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+  const lines = rows.slice(0, MAX_LINES).map(({ item }) => {
+    const head = [clean(item.name), item.city, countryName(item.country)];
+    if (item.kind === "person") return [`${ref("people", item.id)} человек: ${head[0]}`, ...head.slice(1), item.tags.join(", ")].filter(Boolean).map(clean).join(" | ");
+    const line = [`${ref("companies", item.id)} компания: ${head[0]}`, head[2], item.website, item.procurement && `закупки: ${withoutContacts(item.procurement)}`];
+    const rank = p => 2 * hits(normalize(p.name), words) + roleHits(p.role);
+    const people = [...item.people].sort((a, b) => rank(b) - rank(a)).slice(0, MAX_PEOPLE)
+      .map(p => `${ref("people", p.id)} ${clean(p.name)}${p.role ? ` (${clean(withoutContacts(p.role))})` : ""}`);
+    return [...line.filter(Boolean).map(clean), people.length ? `люди: ${people.join("; ")}` : ""].filter(Boolean).join(" | ");
+  });
+  return { lines, refs, total: rows.length };
+}
+// В должностях и поле закупок из старых списков попадаются телефоны и почта.
+const withoutContacts = value => String(value).replace(/\S+@\S+/g, "").replace(/\+?\d[\d\s().-]{5,}\d/g, "");
+
+// Номера из ответа ИИ → записи книги; несуществующие и повторные номера отбрасываются.
+export function resolveRanked(items, refs) {
+  const seen = new Set();
+  return (items || []).flatMap(({ n, reason }) => {
+    const found = refs[n - 1];
+    if (!found || seen.has(found.id)) return [];
+    seen.add(found.id);
+    return [{ ...found, reason: String(reason ?? "") }];
+  });
+}

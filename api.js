@@ -36,7 +36,7 @@ function refresh() {
 async function request(path, options = {}, retry = true) {
   if (!session) throw new AuthError("Войдите снова.");
   if (session.expires < Date.now() + 30000) await refresh();
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+  const response = await fetch(`${SUPABASE_URL}/${path}`, {
     ...options, headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${session.access}`, "Content-Type": "application/json", ...options.headers }
   });
   if (response.status === 401 && retry) { await refresh(); return request(path, options, false); }
@@ -47,7 +47,7 @@ async function request(path, options = {}, retry = true) {
   return response;
 }
 async function readAll(table, select) {
-  const page = async offset => request(`${table}?select=${select}&order=id&limit=${PAGE}&offset=${offset}`, { headers: { Prefer: "count=exact" } });
+  const page = async offset => request(`rest/v1/${table}?select=${select}&order=id&limit=${PAGE}&offset=${offset}`, { headers: { Prefer: "count=exact" } });
   const first = await page(0);
   const rows = await first.json();
   const total = Number(first.headers.get("content-range")?.split("/")[1]) || rows.length;
@@ -67,12 +67,13 @@ export async function loadBook() {
   ]);
   return { people, companies };
 }
-const rpc = async (name, body) => (await request(`rpc/${name}`, { method: "POST", body: JSON.stringify(body) })).json();
+const rpc = async (name, body) => (await request(`rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(body) })).json();
 export const savePerson = person => rpc("pb_save_person", { p: person });
 export async function savePeople(people) {
   for (let i = 0; i < people.length; i += 200) await rpc("pb_save_people", { items: people.slice(i, i + 200) });
 }
 export async function deletePerson(id) {
-  const response = await request(`pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
+  const response = await request(`rest/v1/pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
   if (!(await response.json()).length) throw new Error("Контакт не найден или нет доступа.");
 }
+export const ai = async (action, body) => (await request("functions/v1/ai", { method: "POST", body: JSON.stringify({ action, ...body }) })).json();

@@ -1,4 +1,4 @@
-import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName } from "./core.js";
+import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked } from "./core.js";
 import * as api from "./api.js";
 import * as store from "./store.js";
 
@@ -9,6 +9,8 @@ let tab = "people";
 let shown = LIMIT;
 let selected = null;
 let editing = null;
+let ai = null; // { text, items } — результат ИИ-поиска вместо обычного списка
+let aiRun = 0; // номер запроса: ответ на отменённый запрос не показываем
 let toastTimer, installPrompt;
 
 function toast(message) {
@@ -41,15 +43,28 @@ function subtitle(item) {
   const first = item.companies[0];
   return [first?.role, first?.name].filter(Boolean).join(" · ") || item.emails[0] || item.phones[0] || "";
 }
+function row(item, tabName, note) {
+  return `<button class="contact-row" type="button" data-kind="${tabName}" data-id="${esc(item.id)}">
+        <span class="avatar" aria-hidden="true">${esc(initials(item.name))}</span>
+        <span class="row-copy"><strong>${esc(item.name)}</strong><span>${esc(subtitle(item))}</span>${note ? `<span class="reason">${esc(note)}</span>` : ""}</span></button>`;
+}
+function renderAI() {
+  const found = ai.items.flatMap(x => { const item = book[x.kind].find(y => y.id === x.id); return item ? [row(item, x.kind, x.reason)] : []; });
+  $("#aiAnswer").hidden = false;
+  $("#aiText").textContent = ai.text;
+  $("#count").textContent = ai.busy ? "" : `${found.length}`;
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", "false"));
+  $("#list").innerHTML = found.join("") || `<div class="empty">${ai.busy ? "Подбираю контакты…" : "Подходящих контактов нет."}</div>`;
+}
 function renderList() {
+  if (ai) return renderAI();
+  $("#aiAnswer").hidden = true;
   const all = book[tab];
   const rows = search(all, $("#search").value);
   $("#count").textContent = `${rows.length} / ${all.length}`;
   document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tab === tab)));
   $("#list").innerHTML = rows.length
-    ? rows.slice(0, shown).map(item => `<button class="contact-row" type="button" data-id="${esc(item.id)}">
-        <span class="avatar" aria-hidden="true">${esc(initials(item.name))}</span>
-        <span class="row-copy"><strong>${esc(item.name)}</strong><span>${esc(subtitle(item))}</span></span></button>`).join("")
+    ? rows.slice(0, shown).map(item => row(item, tab)).join("")
       + (rows.length > shown ? `<button class="button secondary more" type="button" id="more">Показать ещё</button>` : "")
     : `<div class="empty">${all.length ? "Ничего не найдено. Измените запрос." : "Контактов нет. Если они должны быть, проверьте, что этому пользователю открыт доступ к книге."}</div>`;
 }
@@ -111,9 +126,12 @@ function companyRow(company = {}) {
   row.innerHTML = `<label>Компания<input class="c-name" maxlength="200" value="${esc(company.name)}"></label><label>Должность<input class="c-role" maxlength="300" value="${esc(company.role)}"></label>`;
   $("#companies").append(row);
 }
-function openEditor(person) {
-  editing = person || null;
-  $("#formTitle").textContent = person ? "Изменить контакт" : "Новый контакт";
+// draft — разобранный ИИ контакт: поля заполнены, но карточки в базе ещё нет.
+function openEditor(person, draft = false, note = "") {
+  editing = draft ? null : person || null;
+  $("#formTitle").textContent = editing ? "Изменить контакт" : "Новый контакт";
+  $("#draftNote").hidden = !note;
+  $("#draftNote").textContent = note;
   const form = $("#contactForm").elements;
   for (const key of ["name", "city", "country", "notes"]) form[key].value = person?.[key] || "";
   for (const key of ["phones", "emails", "links"]) form[key].value = (person?.[key] || []).join("\n");
@@ -134,6 +152,7 @@ $("#contactForm").addEventListener("submit", async event => {
   try {
     const id = await api.savePerson(sanitizePerson({ ...data, id: editing?.id }));
     $("#editor").close();
+    clearAI();
     tab = "people";
     selected = { kind: "people", id };
     toast("Контакт сохранён");
@@ -153,6 +172,72 @@ async function removeSelected() {
   try { await api.deletePerson(person.id); selected = null; toast("Контакт удалён"); await sync(); }
   catch (error) { handle(error); }
 }
+
+function clearAI() { ai = null; aiRun++; $("#askBtn").disabled = false; }
+async function askAI() {
+  const query = $("#search").value.trim();
+  if (query.length < 2) { toast("Напишите, кого найти, и нажмите «Спросить ИИ»."); $("#search").focus(); return; }
+  clearAI();
+  const current = aiRun;
+  $("#askBtn").disabled = true;
+  ai = { busy: true, text: "ИИ ищет…", items: [] };
+  renderList();
+  try {
+    const plan = await api.ai("plan", { query });
+    if (current !== aiRun) return;
+    const { lines, refs, total } = pickCandidates(book, plan);
+    const result = lines.length ? await api.ai("rank", { query, lines }) : { answer: "По этому запросу в книге ничего не нашлось.", items: [] };
+    if (current !== aiRun) return;
+    const partial = total > lines.length ? ` Просмотрены ${lines.length} самых близких записей из ${total}: уточните запрос, если нужного нет.` : "";
+    ai = { text: result.answer + partial, items: resolveRanked(result.items, refs) };
+  } catch (error) {
+    if (current !== aiRun) return;
+    ai = null;
+    handle(error);
+  }
+  $("#askBtn").disabled = false;
+  renderList();
+}
+// Уменьшаем фото на устройстве: так быстрее и дешевле, а текст визитки остаётся читаемым.
+async function photoData(file) {
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error("Не удалось открыть фото. Попробуйте JPEG или PNG."); });
+  const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+  const context = canvas.getContext("2d");
+  context.fillStyle = "#fff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", .85).split(",")[1];
+}
+$("#scanForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  const form = event.target;
+  const file = form.elements.photo.files[0];
+  const text = form.elements.text.value.trim();
+  $("#scanError").textContent = file || text ? "" : "Добавьте фото или текст.";
+  if (!file && !text) return;
+  $("#scanSubmit").disabled = true;
+  $("#scanSubmit").textContent = "Разбираю…";
+  try {
+    const found = await api.ai("contact", { text, ...(file && { image: await photoData(file) }) });
+    if (!$("#scanner").open) return; // окно закрыли, не дождавшись ответа
+    let draft;
+    try { draft = sanitizePerson(found); } catch { throw new Error("Имя и компания не найдены. Попробуйте более чёткое фото или текст."); }
+    const known = !findNew([draft], book.people).length;
+    $("#scanner").close();
+    form.reset();
+    openEditor(draft, true, known ? "Похоже, такой контакт уже есть в книге. Проверьте, чтобы не создать копию." : "Поля заполнил ИИ. Проверьте их перед сохранением.");
+  } catch (error) {
+    if (error instanceof api.AuthError) { $("#scanner").close(); handle(error); }
+    else $("#scanError").textContent = errorText(error);
+  } finally {
+    $("#scanSubmit").disabled = false;
+    $("#scanSubmit").textContent = "Разобрать";
+  }
+});
 
 async function importPeople(incoming) {
   await sync();
@@ -176,7 +261,7 @@ function exportContacts() {
 $("#list").addEventListener("click", event => {
   if (event.target.closest("#more")) { shown += LIMIT; renderList(); return; }
   const row = event.target.closest("[data-id]");
-  if (row) openItem(tab, row.dataset.id, true);
+  if (row) openItem(row.dataset.kind, row.dataset.id, true);
 });
 $("#detail").addEventListener("click", event => {
   const link = event.target.closest("[data-open]");
@@ -184,9 +269,12 @@ $("#detail").addEventListener("click", event => {
   else if (event.target.closest("#editContact")) openEditor(book.people.find(x => x.id === selected.id));
   else if (event.target.closest("#deleteContact")) removeSelected();
 });
-document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { tab = b.dataset.tab; shown = LIMIT; renderList(); }));
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => { clearAI(); tab = b.dataset.tab; shown = LIMIT; renderList(); }));
 document.querySelectorAll("[data-close]").forEach(b => b.addEventListener("click", () => b.closest("dialog").close()));
-$("#search").addEventListener("input", () => { shown = LIMIT; renderList(); });
+$("#search").addEventListener("input", () => { clearAI(); shown = LIMIT; renderList(); });
+$("#askBtn").addEventListener("click", askAI);
+$("#aiReset").addEventListener("click", () => { clearAI(); $("#search").value = ""; shown = LIMIT; renderList(); });
+$("#scanBtn").addEventListener("click", () => { $("#scanError").textContent = ""; $("#scanner").showModal(); });
 $("#addCompany").addEventListener("click", () => companyRow());
 $("#addBtn").addEventListener("click", () => openEditor());
 $("#syncBtn").addEventListener("click", sync);
@@ -222,6 +310,8 @@ $("#logoutBtn").addEventListener("click", async () => {
   await api.logout();
   await store.clearCache().catch(() => {});
   selected = null;
+  clearAI();
+  $("#search").value = "";
   useBook({ people: [], companies: [] });
   status("");
   showLogin();

@@ -20,6 +20,7 @@
       <button class="button secondary" id="importBtn" type="button">Импорт</button>
       <button class="button secondary" id="exportBtn" type="button">Экспорт</button>
       <button class="button secondary" id="logoutBtn" type="button">Выйти</button>
+      <button class="button secondary" id="scanBtn" type="button">Визитка или текст</button>
       <button class="button primary" id="addBtn" type="button">＋ Контакт</button>
       <input id="fileInput" type="file" accept=".json,.csv,.txt" aria-label="Файл для импорта" hidden>
     </div>
@@ -40,7 +41,9 @@
         <label class="sr-only" for="search">Поиск по имени, компании, должности, телефону, стране или заметкам</label>
         <span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя, компания, телефон, страна…" autocomplete="off">
         <span class="count" id="count" aria-live="polite"></span>
+        <button class="button primary" id="askBtn" type="button">Спросить ИИ</button>
       </section>
+      <div class="notice ai-answer" id="aiAnswer" role="status" hidden><span id="aiText"></span> <button class="link" id="aiReset" type="button">Вернуться к списку</button></div>
       <div class="tabs">
         <button type="button" data-tab="people" aria-pressed="true">Люди</button><button type="button" data-tab="companies" aria-pressed="false">Компании</button>
         <span class="status" id="status" role="status"></span><button class="link" id="syncBtn" type="button">Обновить</button>
@@ -63,8 +66,19 @@
       <label>Ссылки <span class="hint">по одной на строку</span><textarea name="links" rows="2" maxlength="2000" placeholder="https://…"></textarea></label>
       <label>Теги <span class="hint">через запятую</span><input name="tags" maxlength="500"></label>
       <label>Заметки<textarea name="notes" rows="3" maxlength="4000"></textarea></label>
+      <p class="notice" id="draftNote" hidden></p>
       <p class="form-error" id="formError" role="alert"></p>
       <div class="dialog-actions"><button class="button secondary" type="button" data-close>Отмена</button><button class="button primary" id="saveBtn">Сохранить</button></div>
+    </form>
+  </dialog>
+  <dialog id="scanner">
+    <form id="scanForm">
+      <div class="dialog-head"><h2>Визитка или текст</h2><button class="icon-button" type="button" data-close aria-label="Закрыть">×</button></div>
+      <label>Фото визитки<input name="photo" type="file" accept="image/*"></label>
+      <label>Или текст <span class="hint">подпись из письма, сообщение</span><textarea name="text" rows="6" maxlength="8000"></textarea></label>
+      <p class="hint">Фото и текст отправляются в Claude API. Контакт сохранится только после вашей проверки.</p>
+      <p class="form-error" id="scanError" role="alert"></p>
+      <div class="dialog-actions"><button class="button secondary" type="button" data-close>Отмена</button><button class="button primary" id="scanSubmit">Разобрать</button></div>
     </form>
   </dialog>
   <dialog id="confirmDelete" class="small-dialog">

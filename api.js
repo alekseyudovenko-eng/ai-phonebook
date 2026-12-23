@@ -76,6 +76,7 @@ export async function deletePerson(id) {
   const response = await request(`rest/v1/pb_people?id=eq.${encodeURIComponent(id)}`, { method: "DELETE", headers: { Prefer: "return=representation" } });
   if (!(await response.json()).length) throw new Error("Контакт не найден или нет доступа.");
 }
+export const web = async query => (await request("functions/v1/web", { method: "POST", body: JSON.stringify({ query }) })).json();
 // Отрасль, выбранная владельцем, больше не считается предположением.
 export async function setIndustry(id, industry) {
   const body = JSON.stringify({ industry: industry || null, industry_guess: false, updated_at: new Date().toISOString() });

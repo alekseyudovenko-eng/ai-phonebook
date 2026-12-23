@@ -39,13 +39,14 @@
       <div class="notice" id="legacy" hidden><span id="legacyText"></span> <button class="link" id="legacyBtn" type="button">Перенести в общую книгу</button></div>
       <section class="searchbar" aria-label="Поиск по контактам">
         <label class="sr-only" for="search">Поиск по имени, компании, должности, телефону, стране или заметкам</label>
-        <span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя, компания, телефон, страна…" autocomplete="off">
+        <span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Имя, компания, отрасль, страна…" autocomplete="off">
         <span class="count" id="count" aria-live="polite"></span>
         <button class="button primary" id="askBtn" type="button">Спросить ИИ</button>
       </section>
       <div class="notice ai-answer" id="aiAnswer" role="status" hidden><span id="aiText"></span> <button class="link" id="aiReset" type="button">Вернуться к списку</button></div>
       <div class="tabs">
         <button type="button" data-tab="people" aria-pressed="true">Люди</button><button type="button" data-tab="companies" aria-pressed="false">Компании</button>
+        <select id="industry" aria-label="Отрасль"></select>
         <span class="status" id="status" role="status"></span><button class="link" id="syncBtn" type="button">Обновить</button>
       </div>
       <div class="layout">

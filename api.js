@@ -2,7 +2,8 @@ import { SUPABASE_URL, SUPABASE_KEY } from "./config.js";
 
 const SESSION = "ai-phonebook-session";
 const PAGE = 1000;
-let session = JSON.parse(localStorage.getItem(SESSION) || "null");
+const stored = () => JSON.parse(localStorage.getItem(SESSION) || "null");
+let session = stored();
 let refreshing;
 
 export class AuthError extends Error {}
@@ -29,8 +30,17 @@ export async function logout() {
   store(null);
   if (access) await fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, { method: "POST", headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${access}` } }).catch(() => {});
 }
+// Токен обновления одноразовый, а приложение может быть открыто в нескольких вкладках:
+// обновляем по очереди и сначала смотрим, не сделала ли это уже другая вкладка.
 function refresh() {
-  refreshing ||= token("refresh_token", { refresh_token: session.refresh }).finally(() => { refreshing = null; });
+  const renew = async () => {
+    const latest = stored();
+    if (!latest) { session = null; throw new AuthError("Войдите снова."); }
+    const renewed = latest.access !== session?.access && latest.expires > Date.now() + 30000;
+    session = latest;
+    if (!renewed) await token("refresh_token", { refresh_token: latest.refresh });
+  };
+  refreshing ||= (navigator.locks ? navigator.locks.request(SESSION, renew) : renew()).finally(() => { refreshing = null; });
   return refreshing;
 }
 async function request(path, options = {}, retry = true) {
@@ -66,6 +76,14 @@ export async function loadBook() {
     readAll("pb_companies", "id,name,search_name,country,phones,emails,website,address,procurement,sources,checked_at,industry,industry_guess")
   ]);
   return { people, companies };
+}
+// Свежая карточка для правки: копия на экране могла устареть.
+export async function loadPerson(id) {
+  const select = "id,name,phones,emails,links,tags,city,country,notes,pb_person_companies(role,pb_companies(id,name))";
+  const [row] = await (await request(`rest/v1/pb_people?select=${select}&id=eq.${encodeURIComponent(id)}`)).json();
+  if (!row) throw new Error("Этот контакт уже удалён. Обновите список.");
+  const { pb_person_companies: links, ...person } = row;
+  return { ...person, companies: links.map(x => ({ ...x.pb_companies, role: x.role || "" })) };
 }
 const rpc = async (name, body) => (await request(`rest/v1/rpc/${name}`, { method: "POST", body: JSON.stringify(body) })).json();
 export const savePerson = person => rpc("pb_save_person", { p: person });

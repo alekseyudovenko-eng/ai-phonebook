@@ -1,4 +1,4 @@
-import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry } from "./core.js";
+import { escapeHTML as esc, initials, safeURL, sanitizePerson, parseImport, findNew, buildIndex, search, countryName, pickCandidates, resolveRanked, dialNumber, INDUSTRIES, NO_INDUSTRY, byIndustry } from "./core.js";
 import { webQuery, findKnown, toDraft, mergeDraft, webCard } from "./web.js";
 import * as api from "./api.js";
 import * as store from "./store.js";
@@ -77,7 +77,7 @@ function renderList() {
 }
 const options = (empty, current) => `<option value="">${empty}</option>` + INDUSTRIES.map(x => `<option${x === current ? " selected" : ""}>${esc(x)}</option>`).join("");
 const field = (label, values, render = esc) => values.length ? `<div class="detail-field"><h3>${label}</h3>${values.map(v => `<p>${render(v)}</p>`).join("")}</div>` : "";
-const phoneLink = v => `<a href="tel:${esc(v.replace(/[^\d+]/g, ""))}">${esc(v)}</a>`;
+const phoneLink = v => `<a href="tel:${esc(dialNumber(v))}">${esc(v)}</a>`;
 const mailLink = v => `<a href="mailto:${esc(encodeURIComponent(v))}">${esc(v)}</a>`;
 const webLink = v => { const url = safeURL(v); return url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : esc(v); };
 const openLink = (kind, x) => `<button class="link" type="button" data-open="${kind}" data-id="${esc(x.id)}">${esc(x.name)}</button>${x.role ? ` · ${esc(x.role)}` : ""}`;
@@ -123,16 +123,19 @@ function openItem(kind, id, scroll) {
 }
 
 function useBook(raw) { book = buildIndex(raw.people, raw.companies); renderList(); renderDetail(); }
+let syncRun = 0; // ответ на прошлую загрузку не должен заменить более свежие данные
 async function sync() {
+  const current = ++syncRun;
   status("Обновляю…");
   try {
     const raw = { ...await api.loadBook(), at: Date.now() };
-    if (!api.hasSession()) return;
+    if (current !== syncRun || !api.hasSession()) return;
     useBook(raw);
     await store.writeCache(raw).catch(() => {});
     status(`Обновлено ${new Date(raw.at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" })}`);
     await offerLegacy();
   } catch (error) {
+    if (current !== syncRun) return;
     if (error instanceof api.AuthError) return handle(error);
     const saved = await store.readCache().catch(() => null);
     status(saved ? `${errorText(error)} Показана копия от ${new Date(saved.at).toLocaleString("ru", { dateStyle: "short", timeStyle: "short" })}.` : errorText(error));
@@ -166,6 +169,16 @@ function openEditor(person, draft = false, note = "") {
   $("#formError").textContent = "";
   $("#editor").showModal();
   form.name.focus();
+}
+// Правим всегда свежую карточку: иначе сохранение стёрло бы изменения с другого устройства.
+async function editPerson(id, draft = null, note = "") {
+  const buttons = [...document.querySelectorAll("#editContact, [data-merge]")];
+  buttons.forEach(b => { b.disabled = true; });
+  try {
+    const person = await api.loadPerson(id);
+    openEditor(draft ? mergeDraft(person, draft) : person, false, note);
+  } catch (error) { handle(error); }
+  finally { buttons.forEach(b => { b.disabled = false; }); }
 }
 $("#contactForm").addEventListener("submit", async event => {
   event.preventDefault();
@@ -246,7 +259,7 @@ function askWeb(query, person = null) {
 }
 function openFound(found, person) {
   const draft = toDraft(found);
-  if (person) return openEditor(mergeDraft(person, draft), false, "Данные из интернета добавлены к вашим. Проверьте их по источникам перед сохранением.");
+  if (person) return editPerson(person.id, draft, "Данные из интернета добавлены к вашим. Проверьте их по источникам перед сохранением.");
   const known = !findNew([draft], book.people).length;
   openEditor(draft, true, known ? "Похоже, такой контакт уже есть в книге. Проверьте, чтобы не создать копию." : "Данные найдены в интернете. Проверьте их по источникам перед сохранением.");
 }
@@ -322,7 +335,7 @@ $("#list").addEventListener("click", event => {
 $("#detail").addEventListener("click", event => {
   const link = event.target.closest("[data-open]");
   if (link) openItem(link.dataset.open, link.dataset.id, true);
-  else if (event.target.closest("#editContact")) openEditor(book.people.find(x => x.id === selected.id));
+  else if (event.target.closest("#editContact")) editPerson(selected.id);
   else if (event.target.closest("#photoBtn")) openPhoto(book.people.find(x => x.id === selected.id), { onSaved: message => { toast(message); sync(); }, onAuthError: handle });
   else if (event.target.closest("#webContact")) {
     const item = book[selected.kind].find(x => x.id === selected.id);

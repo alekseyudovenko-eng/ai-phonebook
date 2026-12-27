@@ -3,6 +3,8 @@ export const escapeHTML = value => String(value ?? "").replace(/[&<>"']/g, char 
 export const normalize = value => String(value ?? "").normalize("NFKC").toLocaleLowerCase("ru").replace(/ё/g, "е").trim();
 export const initials = name => (name || "?").trim().split(/\s+/).slice(0, 2).map(x => x[0] || "").join("").toLocaleUpperCase("ru");
 const digits = value => String(value ?? "").replace(/\D/g, "");
+// «+49 (0)30 …»: ноль в скобках набирают только внутри страны.
+export const dialNumber = value => (/^\s*(\+|00)/.test(value) ? value.replace(/\(0\)/g, "") : value).replace(/^\s*00/, "+").replace(/[^\d+]/g, "");
 const unique = list => [...new Set(list)];
 
 export function safeURL(value) {
@@ -36,6 +38,7 @@ export function sanitizePerson(input) {
     emails: toList(input.emails, /[\s;,]+/).map(x => x.toLowerCase()),
     links: toList(input.links, /[\s;,]+/).map(safeURL).filter(Boolean),
     tags: toList(input.tags, /[,;\n]/),
+    sources: toList(input.sources),
     city: text("city"), country: text("country"),
     // Должность без компании некуда привязать, поэтому сохраняем её в заметках.
     notes: role && !companies.length ? [`Должность: ${role}`, notes].filter(Boolean).join("\n") : notes

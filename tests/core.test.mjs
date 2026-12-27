@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry } from "../core.js";
+import { sanitizePerson, parseImport, parseCSV, findNew, buildIndex, search, safeURL, escapeHTML, pickCandidates, resolveRanked, INDUSTRIES, NO_INDUSTRY, byIndustry, dialNumber } from "../core.js";
 
 test("JSON-копия сохраняет несколько телефонов, адресов и ссылок по отдельности", () => {
   const [p] = parseImport(JSON.stringify({ contacts: [{ name: "Тест", phones: ["+1", "+2"], emails: ["A@x.com", "b@x.com"], links: ["https://a.com", "https://b.com"], tags: ["а", "б"] }] }), true);
@@ -98,4 +98,14 @@ test("список отраслей в приложении и в функции
   const source = await readFile(new URL("../supabase/functions/ai/index.ts", import.meta.url), "utf8");
   const list = JSON.parse(source.match(/const INDUSTRIES = (\[[^\]]*\]) as const/)[1].replace(/,\s*\]$/, "]"));
   assert.deepEqual(list, INDUSTRIES);
+});
+test("номер для звонка: ноль в скобках и 00 после кода страны", () => {
+  assert.equal(dialNumber("+49 (0)30 123-45"), "+493012345");
+  assert.equal(dialNumber("0049 (0) 30 12345"), "+493012345");
+  assert.equal(dialNumber("8 (903) 123-45-67"), "89031234567");
+  assert.equal(dialNumber("(0) 30 12345"), "03012345");
+});
+test("источники сохраняются при восстановлении из копии", () => {
+  const [p] = parseImport(JSON.stringify({ contacts: [{ name: "Тест", sources: ["Выставка; 2024"] }] }), true);
+  assert.deepEqual(p.sources, ["Выставка; 2024"]);
 });
